@@ -1000,7 +1000,7 @@ function openEventDetailModal(eventId, whCode) {
   const knownDays = ev.known_days === undefined ? 3 : ev.known_days;
   const knowNote = knownDays === 0
     ? 'Sự cố đột xuất — không thể biết trước, hệ thống chỉ ghi nhận khi đã xảy ra.'
-    : `Phía vận hành có thể biết trước tối đa ${knownDays} ngày (kế hoạch công bố / dự báo thời tiết).`;
+    : `Phía vận hành có thể biết trước tối đa ${knownDays} ngày (kế hoạch công bố / dự báo thời tiết) → căn cứ từ ngày ${fmtDateVN(addDays(ev.start, -knownDays))}.`;
 
   const body = document.getElementById('evtModalBody');
   if (body) {

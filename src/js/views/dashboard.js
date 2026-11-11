@@ -39,10 +39,19 @@ function renderDashboardView() {
   });
 
   // Tính tiết kiệm chi phí TỪ LỆNH ĐÃ THỰC HIỆN GỬI HÀNG, quy về kho nhận đang xem
+  let doneInbound = 0;
+  let pendingCounterpart = 0;
+  let networkSaving = 0;
   Store.transfers.forEach(tr => {
-    if (tr.kind === 'TRANSFER' && tr.dstWh === activeWh &&
-        !isAwaitingCounterpart(tr) && tr.savingVsRfq > 0) {
+    if (tr.kind !== 'TRANSFER') return;
+    if (isAwaitingCounterpart(tr)) {
+      pendingCounterpart++;
+      return;
+    }
+    networkSaving += (tr.savingVsRfq || 0);
+    if (tr.dstWh === activeWh && tr.savingVsRfq > 0) {
       costDiff += tr.savingVsRfq;
+      doneInbound++;
     }
   });
 
@@ -57,6 +66,18 @@ function renderDashboardView() {
 
   const kpiCostDiff = document.getElementById('kpi-cost-diff');
   if (kpiCostDiff) kpiCostDiff.textContent = (costDiff / 1000000).toFixed(2) + ' tr đ';
+
+  const kpiCostDiffSub = document.getElementById('kpi-cost-diff-sub');
+  if (kpiCostDiffSub) {
+    const netTxt = `toàn mạng lưới ${(networkSaving / 1000000).toFixed(2)} tr đ`;
+    if (doneInbound > 0) {
+      kpiCostDiffSub.textContent = `So với mua gấp · ${doneInbound} lệnh đã về ${whObj.name} · ${netTxt}`;
+    } else if (pendingCounterpart > 0) {
+      kpiCostDiffSub.textContent = `Chưa có lệnh nào về ${whObj.name} xong · ${pendingCounterpart} lệnh đang chờ bên đối diện xác nhận · ${netTxt}`;
+    } else {
+      kpiCostDiffSub.textContent = `Chưa có lệnh chuyển kho nào hoàn tất · ${netTxt}`;
+    }
+  }
 
   // --------------------------------------------------------------------------
   // 1. Inbound Proposal Queue (Kho nhận = activeWh) (C2)
@@ -488,6 +509,11 @@ function renderWarehouseEventsSchedule(activeWh) {
     const suddenTag = horizonOf(ev) === 0
       ? '<span style="font-size:10px;font-weight:700;color:#B45309;background:#FFFBEB;border:1px solid #FCD34D;border-radius:4px;padding:1px 5px;margin-left:6px;">Đột xuất · không dự báo trước</span>'
       : '';
+    // Dòng căn cứ: đúng số ngày biết trước (known_days) dùng để lọc, suy ra ngày bắt đầu được biết
+    const knowLead = horizonOf(ev);
+    const knowLine = (badgeStatus === 'UPCOMING' && knowLead > 0)
+      ? `<div style="font-size:10.5px;color:#0369A1;margin-top:3px;">Căn cứ lọc: biết trước ${knowLead} ngày (cột known_days) &rarr; tính từ ${fmtDateVN(addDays(ev.start, -knowLead))} · còn ${dayDiff(curDate, ev.start)} ngày nữa sự kiện bắt đầu</div>`
+      : '';
 
     return `
       <div class="event-row" onclick="openEventDetailModal('${ev.id}', '${activeWh}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--border-subtle);border-radius:4px;cursor:pointer;transition:background 0.15s ease;" title="Bấm để xem chi tiết tác động tại ${whObj.name}">
@@ -503,6 +529,7 @@ function renderWarehouseEventsSchedule(activeWh) {
               <span style="margin:0 6px;">•</span>
               <span style="color:#B45309;font-weight:600;">${impact}</span>
             </div>
+            ${knowLine}
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
@@ -519,7 +546,7 @@ function renderWarehouseEventsSchedule(activeWh) {
         Lịch sự kiện & Tác động chuỗi cung ứng tại ${whObj.name}
       </div>
       <div style="font-size:11px;color:var(--text-muted);">
-        ${activeEvts.length} đang diễn ra • ${upcomingEvts.length} sắp diễn ra (chỉ tính sự kiện biết trước được)
+        ${activeEvts.length} đang diễn ra • ${upcomingEvts.length} sắp diễn ra (lọc theo cột known_days = số ngày biết trước của từng sự kiện)
       </div>
     </div>
   `;
@@ -538,9 +565,9 @@ function renderWarehouseEventsSchedule(activeWh) {
   html += `
     <div style="margin-top:12px;">
       <div style="font-size:11px;font-weight:700;color:#B45309;background:#FFFBEB;padding:4px 8px;border-radius:4px;border-left:3px solid #D97706;margin-bottom:6px;">
-        SẮP DIỄN RA (${upcomingEvts.length}) — TRONG TẦM BIẾT TRƯỚC
+        SẮP DIỄN RA (${upcomingEvts.length}) — LỌC THEO known_days TỪNG SỰ KIỆN (trần 14 ngày)
       </div>
-      ${upcomingEvts.length > 0 ? upcomingEvts.map(e => renderEvtRow(e, 'UPCOMING')).join('') : '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 8px;font-style:italic;">Không có sự kiện nào có thể dự báo trước trong tầm lập kế hoạch.</div>'}
+      ${upcomingEvts.length > 0 ? upcomingEvts.map(e => renderEvtRow(e, 'UPCOMING')).join('') : '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 8px;font-style:italic;">Không có sự kiện nào có ngày bắt đầu nằm trong số ngày biết trước (known_days) tính từ ngày mô phỏng hiện tại.</div>'}
     </div>
   `;
 
