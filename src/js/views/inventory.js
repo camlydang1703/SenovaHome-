@@ -161,13 +161,20 @@ function renderInventoryView() {
       header: 'Thao tác',
       align: 'center',
       render: r => {
+        if (r.status !== 'HIGH' && r.status !== 'LOW') {
+          return `<span style="color:var(--text-muted);font-size:13px;font-weight:600;">—</span>`;
+        }
+        const dir = r.status === 'HIGH' ? 'OUT' : 'IN';
+        const act = (typeof getCellActionState === 'function') ? getCellActionState(r.sku.code, r.wh.code, dir) : { done: false };
+        if (act.done) {
+          const tip = `${act.label}`.replace(/"/g, '&quot;');
+          return `<button class="btn-table btn-table-sec" disabled title="${tip}">Đã xử lý</button>` +
+            `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${act.ref}</div>`;
+        }
         if (r.status === 'HIGH') {
           return `<button class="btn-table btn-action-xaton" onclick="openOverstockModal('${r.sku.code}','${r.wh.code}')">Xả tồn</button>`;
         }
-        if (r.status === 'LOW') {
-          return `<button class="btn-table btn-action-bosung" onclick="openReplenishModal('${r.sku.code}','${r.wh.code}')">Bổ sung</button>`;
-        }
-        return `<span style="color:var(--text-muted);font-size:13px;font-weight:600;">—</span>`;
+        return `<button class="btn-table btn-action-bosung" onclick="openReplenishModal('${r.sku.code}','${r.wh.code}')">Bổ sung</button>`;
       }
     }
   ];

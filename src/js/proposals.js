@@ -319,10 +319,38 @@ function scanAndGenerateProposals(curDate) {
       Store.proposalHandled[pairKey] = { at: Store.currentDate, ref: ref, label: label };
     }
 
+    // Ô (SKU x Kho) đã có hành động chưa xét theo hướng: 'IN' = bổ sung hàng về,
+    // 'OUT' = xả/san hàng đi. Dùng chung cho hàng đợi đề xuất và ma trận tồn kho để
+    // nút bấm chuyển sang màu xám khi việc đã rồi, tránh thao tác trùng.
+    function getCellActionState(skuCode, whCode, dir) {
+      const pairKey = `${skuCode}-${whCode}`;
+      const h = (Store.proposalHandled || {})[pairKey];
+      if (h && h.at === Store.currentDate) {
+        return { done: true, kind: 'handled', ref: h.ref, label: h.label };
+      }
+      if (dir === 'OUT') {
+        const km = (Store.promotions || []).find(p => p.sku === skuCode && p.wh === whCode &&
+          p.status === 'Đang chạy' && p.validUntil >= Store.currentDate);
+        if (km) return { done: true, kind: 'promo', ref: km.id, label: `Flash Sale ${km.id} đang chạy đến ${km.validUntil}` };
+      } else {
+        const rfq = (Store.rfqs || []).find(r => r.sku === skuCode && r.wh === whCode && r.status === 'Đã gửi NCC');
+        if (rfq) return { done: true, kind: 'rfq', ref: rfq.id, label: `Đã gửi RFQ ${rfq.id}, đang chờ NCC báo giá` };
+      }
+      const tr = (Store.transfers || []).find(t => t.kind === 'TRANSFER' && t.sku === skuCode &&
+        (dir === 'OUT' ? t.srcWh : t.dstWh) === whCode &&
+        ['Chờ kho nguồn xác nhận', 'Chờ kho đích nhận hàng', 'Đang chuyển'].includes(t.status));
+      if (tr) {
+        return {
+          done: true, kind: 'transfer', ref: tr.id,
+          label: dir === 'OUT' ? `Đã có lệnh ${tr.id} xuất đi ${tr.dstWh}` : `Đã có lệnh ${tr.id} nhập về, ${tr.status}`
+        };
+      }
+      return { done: false };
+    }
+
     function approveProposal(key) {
       const p = Store.proposals[key];
       if (!p) return;
-
       if (p.type === 'TRANSFER') {
         // BƯỚC 1/2: kho nhận xác nhận yêu cầu — tạo lệnh chờ, kho nguồn phải bấm "Xác nhận gửi hàng" mới xuất
         const result = createTransferRequest({
