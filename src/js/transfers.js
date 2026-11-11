@@ -299,6 +299,12 @@
       if (proposalKey && Store.proposals[proposalKey]) {
         delete Store.proposals[proposalKey];
       }
+      // Ô đã có lệnh chờ bên đối diện => đánh dấu "đã xử lý hôm nay", hàng đợi không hiện lại nút "Xử lý".
+      if (proposalKey) {
+        markProposalHandled(proposalKey, rec.id, srcInitiated
+          ? `đã gửi đề nghị nhập hàng sang ${ep.to}`
+          : `đã gửi yêu cầu sang ${ep.from}`);
+      }
       if (srcInitiated) {
         pushNotification('TRANSFER_INBOUND_REQUEST', rec.id,
           `Kho ${ep.from} đề nghị gửi ${qty} ${sku} sang ${ep.to} — mở "Chi tiết" để xem tồn kho hiện tại trước khi chấp nhận nhập.`, dstWh);

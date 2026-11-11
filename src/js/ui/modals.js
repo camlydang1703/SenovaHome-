@@ -324,6 +324,7 @@ recalcCommittedStock();
 
       // Xóa proposal nếu có
       delete Store.proposals[`${skuCode}-${whCode}`];
+      markProposalHandled(`${skuCode}-${whCode}`, kmId, `đã mở Flash Sale giảm ${pct}% trong 7 ngày`);
 
       closeModal('overstockModal');
       pushNotification('PROMOTION_2B', kmId,
@@ -996,6 +997,11 @@ function openEventDetailModal(eventId, whCode) {
   const modalTitle = document.getElementById('evtModalTitle');
   if (modalTitle) modalTitle.textContent = `${ev.id} - ${ev.title}`;
 
+  const knownDays = ev.known_days === undefined ? 3 : ev.known_days;
+  const knowNote = knownDays === 0
+    ? 'Sự cố đột xuất — không thể biết trước, hệ thống chỉ ghi nhận khi đã xảy ra.'
+    : `Phía vận hành có thể biết trước tối đa ${knownDays} ngày (kế hoạch công bố / dự báo thời tiết).`;
+
   const body = document.getElementById('evtModalBody');
   if (body) {
     const affectedSkus = SKUS.filter(s => isEventMatchingTarget(ev.scope_target, s.code, s.cat || s.category, s.sup));
@@ -1007,6 +1013,7 @@ function openEventDetailModal(eventId, whCode) {
             Mức độ: ${ev.severity || 'Trung bình'}
           </span>
           <span style="margin-left:10px;font-size:12px;color:${statusColor};font-weight:700;">● ${statusText}</span>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">${knowNote}</div>
         </div>
         <div style="font-size:12px;font-weight:600;color:var(--text-sub);">
           Thời gian: <strong>${fmtDateVN(ev.start)}</strong> → <strong>${fmtDateVN(ev.end)}</strong>

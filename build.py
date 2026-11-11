@@ -137,6 +137,7 @@ def compile_csv_database():
                     'fill_rate': float(r.get('fill_rate', 1.0)),
                     'price_mult': float(r.get('price_mult', 1.0)),
                     'advisory_days': int(r.get('advisory_days', 3)),
+                    'known_days': int(r.get('known_days', 3)),
                     'title': r['title'],
                     'desc': r['desc']
                 })

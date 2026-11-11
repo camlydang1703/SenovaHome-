@@ -299,12 +299,26 @@ function scanAndGenerateProposals(curDate) {
           }
         });
       });
+
+      // 2d. Gắn dấu "đã xử lý trong ngày" vào đề xuất còn hiệu lực để hàng đợi hiển thị
+      //     trạng thái mới thay vì nút "Xử lý" như chưa làm gì; mốc ngày cũ bị xóa.
+      Object.keys(Store.proposalHandled || {}).forEach(k => {
+        if (Store.proposalHandled[k].at !== curDate) { delete Store.proposalHandled[k]; return; }
+        if (Store.proposals[k]) Store.proposals[k].handled = Store.proposalHandled[k];
+      });
     }
 
     // ----------------------------------------------------------------------------
 
     // 2.10 PROPOSAL APPROVAL & EXECUTION (Yêu cầu 0.2, 2.3)
     // ----------------------------------------------------------------------------
+    // Ô đã xử lý hôm nay (chỉ có hiệu lực đến hết ngày hiện tại — xem 2d ở trên).
+    function markProposalHandled(pairKey, ref, label) {
+      if (!pairKey) return;
+      Store.proposalHandled = Store.proposalHandled || {};
+      Store.proposalHandled[pairKey] = { at: Store.currentDate, ref: ref, label: label };
+    }
+
     function approveProposal(key) {
       const p = Store.proposals[key];
       if (!p) return;

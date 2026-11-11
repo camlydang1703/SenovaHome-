@@ -179,6 +179,10 @@ function renderDashboardView() {
       key: 'status',
       header: 'Trạng thái',
       render: r => {
+        if (r.handled) {
+          return `<span class="status-pill" style="background:#F3F4F6;color:#4B5563;border-color:#E5E7EB;">Đã xử lý hôm nay (${r.handled.ref})</span>` +
+            `<div style="font-size:10.5px;color:var(--text-muted);margin-top:2px;">${r.handled.label}</div>`;
+        }
         if (r.hasActiveRfq) {
           return `<span class="status-pill" style="background:#F3F4F6;color:#4B5563;border-color:#E5E7EB;">Đang chờ NCC (${r.rfqId})</span>`;
         }
@@ -194,6 +198,13 @@ function renderDashboardView() {
       header: 'Thao tác',
       align: 'center',
       render: r => {
+        if (r.handled) {
+          return `
+            <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;">
+              <button class="btn-table btn-table-sec" disabled>Đã xử lý</button>
+            </div>
+          `;
+        }
         if (r.isXcInbound) {
           return `
             <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;">
@@ -215,7 +226,7 @@ function renderDashboardView() {
           return `
             <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;">
               ${compareBtn}
-              <button class="btn-table" ${r.hasActiveRfq ? 'disabled' : ''} onclick="approveProposal('${r.key}')">Xử lý đơn hàng</button>
+              <button class="btn-table" ${r.hasActiveRfq ? 'disabled' : ''} onclick="approveProposal('${r.key}')">${r.hasActiveRfq ? 'Đã gửi RFQ' : 'Xử lý đơn hàng'}</button>
             </div>
           `;
         } else {
@@ -458,7 +469,11 @@ function renderWarehouseEventsSchedule(activeWh) {
      (ev.fill_rate !== undefined && ev.fill_rate !== null && ev.fill_rate < 1.0)));
 
   const activeEvts = whEvents.filter(ev => curDate >= ev.start && curDate <= ev.end);
-  const upcomingEvts = whEvents.filter(ev => ev.start > curDate && ev.start <= addDays(curDate, 14));
+  // "Sắp diễn ra" chỉ liệt kê sự kiện phía vận hành CÓ THỂ BIẾT TRƯỚC (cột known_days trong events.csv):
+  // kế hoạch/lịch đã công bố = 14 ngày, thiên tai theo dự báo thời tiết = 5 ngày,
+  // sự cố đột xuất (ùn tắc cảng, sạt lở, đóng băng thị trường...) = 0 -> chỉ hiện khi đã xảy ra.
+  const horizonOf = ev => Math.min(14, ev.known_days === undefined ? 3 : ev.known_days);
+  const upcomingEvts = whEvents.filter(ev => ev.start > curDate && ev.start <= addDays(curDate, horizonOf(ev)));
 
   function renderEvtRow(ev, badgeStatus) {
     let sevBadge = '<span class="status-pill status-pill-ok" style="background:#E0F2FE;color:#0369A1;border:1px solid #BAE6FD;font-weight:700;">Thấp</span>';
@@ -470,6 +485,9 @@ function renderWarehouseEventsSchedule(activeWh) {
 
     const impact = (typeof formatWhEventImpact === 'function') ? formatWhEventImpact(ev, activeWh) : '';
     const target = (ev.scope_target === 'ALL' || !ev.scope_target) ? 'Toàn bộ SKU' : ev.scope_target;
+    const suddenTag = horizonOf(ev) === 0
+      ? '<span style="font-size:10px;font-weight:700;color:#B45309;background:#FFFBEB;border:1px solid #FCD34D;border-radius:4px;padding:1px 5px;margin-left:6px;">Đột xuất · không dự báo trước</span>'
+      : '';
 
     return `
       <div class="event-row" onclick="openEventDetailModal('${ev.id}', '${activeWh}')" style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:1px solid var(--border-subtle);border-radius:4px;cursor:pointer;transition:background 0.15s ease;" title="Bấm để xem chi tiết tác động tại ${whObj.name}">
@@ -478,7 +496,7 @@ function renderWarehouseEventsSchedule(activeWh) {
           <div>
             <div style="font-size:12.5px;font-weight:700;color:var(--text-main);">
               ${ev.title}
-              <span style="font-size:11px;font-weight:500;color:var(--text-muted);margin-left:6px;">(${fmtDateVN(ev.start)} - ${fmtDateVN(ev.end)})</span>
+              <span style="font-size:11px;font-weight:500;color:var(--text-muted);margin-left:6px;">(${fmtDateVN(ev.start)} - ${fmtDateVN(ev.end)})</span>${suddenTag}
             </div>
             <div style="font-size:11px;color:var(--text-sub);margin-top:2px;">
               <span>Mục tiêu: <strong>${target}</strong></span>
@@ -501,7 +519,7 @@ function renderWarehouseEventsSchedule(activeWh) {
         Lịch sự kiện & Tác động chuỗi cung ứng tại ${whObj.name}
       </div>
       <div style="font-size:11px;color:var(--text-muted);">
-        ${activeEvts.length} đang diễn ra • ${upcomingEvts.length} sắp diễn ra (14 ngày tới)
+        ${activeEvts.length} đang diễn ra • ${upcomingEvts.length} sắp diễn ra (chỉ tính sự kiện biết trước được)
       </div>
     </div>
   `;
@@ -520,9 +538,9 @@ function renderWarehouseEventsSchedule(activeWh) {
   html += `
     <div style="margin-top:12px;">
       <div style="font-size:11px;font-weight:700;color:#B45309;background:#FFFBEB;padding:4px 8px;border-radius:4px;border-left:3px solid #D97706;margin-bottom:6px;">
-        SẮP DIỄN RA TRONG 14 NGÀY TỚI (${upcomingEvts.length})
+        SẮP DIỄN RA (${upcomingEvts.length}) — TRONG TẦM BIẾT TRƯỚC
       </div>
-      ${upcomingEvts.length > 0 ? upcomingEvts.map(e => renderEvtRow(e, 'UPCOMING')).join('') : '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 8px;font-style:italic;">Chưa có sự kiện nào sắp tới trong 14 ngày tới.</div>'}
+      ${upcomingEvts.length > 0 ? upcomingEvts.map(e => renderEvtRow(e, 'UPCOMING')).join('') : '<div style="font-size:11.5px;color:var(--text-muted);padding:4px 8px;font-style:italic;">Không có sự kiện nào có thể dự báo trước trong tầm lập kế hoạch.</div>'}
     </div>
   `;
 

@@ -66,6 +66,10 @@ function getEventLookahead(skuCode, whCode, curDate, leadDays) {
     if (!ev.demand_mult || ev.demand_mult <= 1.0) return;
     // Sóng đã bắt đầu: engine đang nhân eventMult, không tính trùng lần hai
     if (ev.start <= curDate || ev.start > winEnd) return;
+    // Chỉ nhìn trước sự kiện CÓ THỂ BIẾT TRƯỚC (cột known_days): sự cố đột xuất = 0,
+    // và sự kiện còn quá xa so với tầm biết trước thì AI cũng không được "thấy" trước.
+    const knownDays = ev.known_days === undefined ? 3 : ev.known_days;
+    if (dayDiff(curDate, ev.start) > knownDays) return;
     if (typeof isEventMatchingWarehouse === 'function' && !isEventMatchingWarehouse(ev.scope_wh, whCode)) return;
     if (typeof isEventMatchingTarget === 'function' && !isEventMatchingTarget(ev.scope_target, skuCode, sku.cat || sku.category, sku.sup)) return;
     const daysOut = dayDiff(curDate, ev.start);

@@ -296,14 +296,17 @@
 
       EVENTS.forEach(ev => {
         const advDays = ev.advisory_days !== undefined ? ev.advisory_days : 3;
-        const advDate = addDays(ev.start, -advDays);
+        // known_days = số ngày phía vận hành THỰC SỰ biết trước. Sự cố đột xuất (0) không được
+        // "dự báo" — chỉ bắn EVENT_START ngay ngày xảy ra.
+        const knownDays = ev.known_days === undefined ? 3 : ev.known_days;
+        const advDate = knownDays > 0 ? addDays(ev.start, -Math.min(advDays, knownDays)) : null;
 
         WAREHOUSES.forEach(wh => {
           if (!isEventMatchingWarehouse(ev.scope_wh, wh.code)) return;
           const impact = formatWhEventImpact(ev, wh.code);
 
           // 1. ADVISORY (Cảnh báo sớm)
-          if (curDate === advDate) {
+          if (advDate && curDate === advDate) {
             const key = `ADV_${ev.id}_${wh.code}`;
             if (!Store.eventLifecycleTrack[key]) {
               Store.eventLifecycleTrack[key] = true;

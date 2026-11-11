@@ -208,6 +208,8 @@
       // Proposals currently pending: { [key]: proposalObj }
       proposals: {},
       dxIds: {}, // Yêu cầu 0.3: Map `${sku}-${wh}` -> dxId cố định
+      // Ô đã xử lý trong ngày: [`${sku}-${wh}`] -> { at, ref, label } (reset khi sang ngày mới)
+      proposalHandled: {},
 
       // Notifications: [{ id, date, type, refId, text, read }] (Yêu cầu 5.1)
       notifications: [],
