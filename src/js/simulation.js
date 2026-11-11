@@ -12,6 +12,7 @@
       let highCount = 0;
 
       const statusByWh = {};
+      const stockByWhSku = {};
       WAREHOUSES.forEach(w => {
         statusByWh[w.code] = { low: 0, ok: 0, high: 0 };
       });
@@ -24,9 +25,11 @@
           const status = getStatus(eff, p);
 
           totalStockVal += st.on_hand * sku.cogs;
-          if (st.on_hand > p.qmax) {
-            trappedCapVal += (st.on_hand - p.qmax) * sku.cogs;
-          }
+          const trapped = st.on_hand > p.qmax ? (st.on_hand - p.qmax) * sku.cogs : 0;
+          trappedCapVal += trapped;
+
+          if (!stockByWhSku[wh.code]) stockByWhSku[wh.code] = {};
+          stockByWhSku[wh.code][sku.code] = { on_hand: st.on_hand, value: st.on_hand * sku.cogs, trapped: trapped };
 
           if (status === 'LOW') {
             lowCount++;
@@ -62,7 +65,8 @@
         okCount: okCount,
         highCount: highCount,
         statusByWh: statusByWh,
-        whDemand: whDemand
+        whDemand: whDemand,
+        stockByWhSku: stockByWhSku
       };
     }
 
@@ -165,6 +169,8 @@
       let dayTotalRev = 0;
       let dayTotalLost = 0;
       const dayDemandByWh = {};
+      // Ghi theo ô (SKU x kho) để biểu đồ B/C tính đúng khi lọc SKU hoặc đổi kho
+      const dayCell = {};
 
       SKUS.forEach(sku => {
         const sm = (typeof SI[sku.code] === 'object' && SI[sku.code] !== null) ? (SI[sku.code][m] || 1.0) : (SI[m] || 1.0);
@@ -229,13 +235,17 @@
           Store.currentWeekDemand[sku.code][wh.code] += sold;
           Store.weekBaseDemand[sku.code][wh.code] += dBaseDaily;
           Store.lostSales[wh.code][sku.code] += lost;
+
+          if (!dayCell[wh.code]) dayCell[wh.code] = {};
+          dayCell[wh.code][sku.code] = { sold: sold, lost: lost, demand: dDaily };
         });
       });
 
       Store.dailySales[curDate] = {
         revenue: dayTotalRev,
         lostSalesVal: dayTotalLost,
-        unitsByWh: dayDemandByWh
+        unitsByWh: dayDemandByWh,
+        byWhSku: dayCell
       };
     }
 

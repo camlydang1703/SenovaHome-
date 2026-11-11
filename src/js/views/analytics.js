@@ -22,7 +22,7 @@
       // 1. Populate SKU Filter dropdown
       const sel = document.getElementById('chartSkuFilter');
       if (sel && sel.children.length === 0) {
-        sel.innerHTML = '<option value="ALL">Toàn bộ 11 SKU (Toàn mạng lưới)</option>' +
+        sel.innerHTML = '<option value="ALL">Toàn bộ 11 SKU</option>' +
           SKUS.map(s => `<option value="${s.code}">${s.code} - ${s.name}</option>`).join('');
       }
 
@@ -172,37 +172,62 @@
       const ch = h - pad.t - pad.b;
       if (cw <= 10 || ch <= 10) return;
 
-      // Build cumulative demand per warehouse from Store.daily history
-      const dailyDates = Object.keys(Store.daily || {}).sort();
-      const whCumDemand = {};
-      WAREHOUSES.forEach(wh => { whCumDemand[wh.code] = 0; });
-      dailyDates.forEach(d => {
-        const snap = Store.daily[d];
-        if (snap && snap.whDemand) {
-          WAREHOUSES.forEach(wh => {
-            whCumDemand[wh.code] += snap.whDemand[wh.code] || 0;
+      const activeWh = (Store.ui && Store.ui.activeWh) || 'HCM';
+      const skuSel = document.getElementById('chartSkuFilter');
+      const selectedSku = skuSel ? skuSel.value : 'ALL';
+      const skuList = selectedSku === 'ALL' ? SKUS.map(s => s.code) : [selectedSku];
+
+      // Cộng dồn theo ô (kho x SKU) từ Store.dailySales[*].byWhSku — chỉ tính SKU đang lọc
+      const cum = {};
+      WAREHOUSES.forEach(wh => { cum[wh.code] = { sold: 0, lost: 0 }; });
+      const salesDates = Object.keys(Store.dailySales || {}).sort();
+      salesDates.forEach(d => {
+        const snap = Store.dailySales[d];
+        const cells = snap && snap.byWhSku;
+        if (!cells) return;
+        WAREHOUSES.forEach(wh => {
+          const perWh = cells[wh.code];
+          if (!perWh) return;
+          skuList.forEach(code => {
+            const c = perWh[code];
+            if (!c) return;
+            cum[wh.code].sold += c.sold || 0;
+            cum[wh.code].lost += c.lost || 0;
           });
-        }
+        });
       });
+
+      const hasData = WAREHOUSES.some(wh => (cum[wh.code].sold + cum[wh.code].lost) > 0);
+      const scopeEl = document.getElementById('chartBScope');
+      if (scopeEl) {
+        scopeEl.textContent = hasData
+          ? `${selectedSku === 'ALL' ? 'Toàn bộ 11 SKU' : selectedSku} · cộng dồn ${salesDates.length} ngày · kho đang xem: ${activeWh}`
+          : 'Chưa có dữ liệu — bấm "Ngày sau" để mô phỏng';
+      }
+      if (!hasData) {
+        ctx.fillStyle = '#64748B';
+        ctx.font = '12px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Chưa phát sinh giao dịch nào — tiến hành mô phỏng để xem Service Level.', w / 2, h / 2);
+        return;
+      }
 
       const whRates = WAREHOUSES.map(wh => {
-        let totalLost = 0;
-        SKUS.forEach(s => {
-          totalLost += Store.lostSales[wh.code][s.code] || 0;
-        });
-        // Use accumulated daily demand if available, else estimate
-        const totalSales = whCumDemand[wh.code] > 0
-          ? whCumDemand[wh.code]
-          : SKUS.reduce((acc, s) => acc + (Store.currentWeekDemand[s.code][wh.code] || (s.base * wh.w)), 0);
-        // Compute realistic SL from actual lost vs total demand; clamp 80-100
-        const rawSl = totalLost + totalSales > 0
-          ? 100 - (totalLost / (totalSales + totalLost)) * 100
-          : 99.0;
-        const sl = Math.max(80, Math.min(100, rawSl));
-        return { wh: wh.code, rate: parseFloat(sl.toFixed(1)) };
+        const c = cum[wh.code];
+        const asked = c.sold + c.lost;
+        // asked = 0 → chưa có cầu nào trong phạm vi lọc, không được tính là 100%
+        const rate = asked > 0 ? parseFloat(((c.sold / asked) * 100).toFixed(1)) : null;
+        return { wh: wh.code, rate: rate, sold: c.sold, lost: c.lost, isActive: wh.code === activeWh };
       });
 
-      // Grid Y from 80% to 100%
+      // Trục Y động theo dữ liệu thật (không kẹp 80-100 nữa)
+      const measured = whRates.filter(r => r.rate !== null).map(r => r.rate);
+      const minRate = measured.length ? Math.min(...measured) : 80;
+      const axisLo = Math.max(0, Math.floor((minRate - 4) / 5) * 5);
+      const axisHi = 100;
+      const span = Math.max(1, axisHi - axisLo);
+      const yOf = v => pad.t + ch - ((v - axisLo) / span) * ch;
+
       ctx.strokeStyle = '#F1F5F9';
       ctx.lineWidth = 1;
       ctx.fillStyle = '#64748B';
@@ -210,23 +235,36 @@
       ctx.textAlign = 'right';
 
       for (let i = 0; i <= 4; i++) {
-        const val = 80 + i * 5;
-        const y = pad.t + ch - (ch / 4) * i;
+        const val = axisLo + (span / 4) * i;
+        const y = yOf(val);
         ctx.beginPath();
         ctx.moveTo(pad.l, y);
         ctx.lineTo(pad.l + cw, y);
         ctx.stroke();
-        ctx.fillText(val + '%', pad.l - 6, y + 3);
+        ctx.fillText(Math.round(val) + '%', pad.l - 6, y + 3);
       }
 
-      // Draw Bars FIRST (so benchmark line goes on top)
+      // Bars (kho đang xem viền đậm để không nhầm với 4 kho còn lại)
       const barCount = whRates.length;
       const barW = Math.min(42, (cw / barCount) * 0.55);
       const gap = cw / barCount;
 
       whRates.forEach((item, i) => {
         const x = pad.l + i * gap + (gap - barW) / 2;
-        const barH = Math.max(0, ((item.rate - 80) / 20) * ch);
+
+        ctx.fillStyle = item.isActive ? '#1E3A8A' : '#64748B';
+        ctx.font = (item.isActive ? 'bold ' : '') + '10.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(item.wh, x + barW / 2, h - 8);
+
+        if (item.rate === null) {
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = '10.5px Inter, sans-serif';
+          ctx.fillText('chưa có cầu', x + barW / 2, pad.t + ch - 6);
+          return;
+        }
+
+        const barH = Math.max(1, (pad.t + ch) - yOf(item.rate));
         const y = pad.t + ch - barH;
 
         ctx.fillStyle = item.rate >= 95 ? '#059669' : '#F59E0B';
@@ -234,20 +272,20 @@
         ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
         ctx.fill();
 
-        // Label Rate on top
-        ctx.fillStyle = '#1E293B';
-        ctx.font = 'bold 10.5px Inter, sans-serif';
+        if (item.isActive) {
+          ctx.strokeStyle = '#1E3A8A';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = item.isActive ? '#1E3A8A' : '#1E293B';
+        ctx.font = (item.isActive ? 'bold ' : '') + '10.5px Inter, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(item.rate + '%', x + barW / 2, y - 5);
-
-        // Label X Wh code
-        ctx.fillStyle = '#64748B';
-        ctx.font = '10.5px Inter, sans-serif';
-        ctx.fillText(item.wh, x + barW / 2, h - 8);
       });
 
-      // Benchmark Target Line (95%) — drawn AFTER bars so it shows on top
-      const targetY = pad.t + ch - ((95 - 80) / 20) * ch;
+      // Benchmark Target Line (95%)
+      const targetY = yOf(Math.min(axisHi, Math.max(axisLo, 95)));
       ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = 2;
       ctx.setLineDash([6, 4]);
@@ -263,7 +301,7 @@
       ctx.fillText('Mục tiêu SLA: 95%', pad.l + 6, targetY - 5);
     }
 
-    // Chart C: Diễn biến Giá trị Tồn kho & Vốn Ứ đọng
+    // Chart C: Diễn biến Giá trị Tồn kho & Vốn Ứ đọng (theo kho đang xem + SKU đang lọc)
     function drawChartC() {
       const canvas = document.getElementById('chartStockTrajectory');
       if (!canvas) return;
@@ -275,7 +313,20 @@
       const ch = h - pad.t - pad.b;
       if (cw <= 10 || ch <= 10) return;
 
+      const activeWh = (Store.ui && Store.ui.activeWh) || 'HCM';
+      const skuSel = document.getElementById('chartSkuFilter');
+      const selectedSku = skuSel ? skuSel.value : 'ALL';
+      const skuList = selectedSku === 'ALL' ? SKUS.map(s => s.code) : [selectedSku];
+
       const dates = Object.keys(Store.daily).sort();
+
+      const scopeEl = document.getElementById('chartCScope');
+      if (scopeEl) {
+        scopeEl.textContent = dates.length < 2
+          ? 'Chưa đủ dữ liệu — bấm "Ngày sau" để mô phỏng'
+          : `${selectedSku === 'ALL' ? 'Toàn bộ 11 SKU' : selectedSku} · kho ${activeWh} · ${dates.length} ngày snapshot`;
+      }
+
       if (dates.length < 2) {
         // Draw single day state or placeholder
         ctx.fillStyle = '#64748B';
@@ -285,11 +336,26 @@
         return;
       }
 
-      const totalVals = dates.map(d => Store.daily[d].totalStock / 1000000.0); // Triệu VNĐ
-      const trapVals  = dates.map(d => Store.daily[d].trappedCap / 1000000.0);
+      // Cộng dồn theo ô (kho đang xem x SKU đang lọc) từ snapshot mỗi ngày
+      const series = dates.map(d => {
+        const perWh = (Store.daily[d].stockByWhSku || {})[activeWh];
+        let value = 0;
+        let trapped = 0;
+        if (perWh) {
+          skuList.forEach(code => {
+            const c = perWh[code];
+            if (c) { value += c.value; trapped += c.trapped; }
+          });
+        }
+        return { value: value / 1000000.0, trapped: trapped / 1000000.0 };
+      });
 
-      const maxVal = Math.max(...totalVals) * 1.15 || 5000;
-      const minVal = 0;
+      const totalVals = series.map(s => s.value); // Triệu VNĐ
+      const trapVals  = series.map(s => s.trapped);
+
+      const maxVal = Math.max(1, Math.max(...totalVals, ...trapVals) * 1.15);
+      const yOf = v => pad.t + ch - (v / maxVal) * ch;
+      const fmtTr = v => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + ' tr';
 
       // Draw Grid Y
       ctx.strokeStyle = '#F1F5F9';
@@ -299,13 +365,13 @@
       ctx.textAlign = 'right';
 
       for (let i = 0; i <= 4; i++) {
-        const val = minVal + ((maxVal - minVal) / 4) * i;
-        const y = pad.t + ch - (ch / 4) * i;
+        const val = (maxVal / 4) * i;
+        const y = yOf(val);
         ctx.beginPath();
         ctx.moveTo(pad.l, y);
         ctx.lineTo(pad.l + cw, y);
         ctx.stroke();
-        ctx.fillText(fmtNum(Math.round(val)) + ' tr', pad.l - 6, y + 3);
+        ctx.fillText(fmtTr(val), pad.l - 6, y + 3);
       }
 
       const xStep = cw / (dates.length - 1);
@@ -314,9 +380,9 @@
       ctx.strokeStyle = '#1E3A8A';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      dates.forEach((d, i) => {
+      totalVals.forEach((v, i) => {
         const x = pad.l + i * xStep;
-        const y = pad.t + ch - (totalVals[i] / maxVal) * ch;
+        const y = yOf(v);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
@@ -326,9 +392,9 @@
       ctx.strokeStyle = '#EF4444';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      dates.forEach((d, i) => {
+      trapVals.forEach((v, i) => {
         const x = pad.l + i * xStep;
-        const y = pad.t + ch - (trapVals[i] / maxVal) * ch;
+        const y = yOf(v);
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
@@ -352,7 +418,7 @@
       ctx.fillStyle = '#1E3A8A';
       ctx.fillRect(pad.l + 10, pad.t - 14, 14, 4);
       ctx.fillStyle = '#334155';
-      ctx.fillText('Tổng giá trị tồn kho (Triệu VNĐ)', pad.l + 30, pad.t - 10);
+      ctx.fillText(`Giá trị tồn kho ${activeWh} (Triệu VNĐ)`, pad.l + 30, pad.t - 10);
 
       ctx.fillStyle = '#EF4444';
       ctx.fillRect(pad.l + 210, pad.t - 14, 14, 4);
